@@ -198,10 +198,13 @@ class OccultationDao(DBBase):
         if "updated_at" not in update_columns and "updated_at" in insert_columns:
             update_columns.append("updated_at")
 
+        if not conn.in_transaction():
+            raise RuntimeError("copy_staging upsert requires an open transaction")
+
         tmp_table = f"tmp_tno_occultation_{uuid.uuid4().hex[:12]}"
         conn.execute(
             text(
-                f"CREATE TEMP TABLE {tmp_table} AS "
+                f"CREATE TEMP TABLE {tmp_table} ON COMMIT DROP AS "
                 "SELECT * FROM tno_occultation WITH NO DATA"
             )
         )

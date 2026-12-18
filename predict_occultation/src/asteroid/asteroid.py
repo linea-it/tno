@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import pathlib
+import shutil
 import sys
 from datetime import datetime as dt
 from datetime import timedelta, timezone
@@ -506,8 +507,78 @@ class Asteroid:
         filepath = input_path.joinpath(filename)
         return filepath
 
+    def _provisional_folder_name(self):
+        """Folder name used before the object received its current name.
+
+        Returns None when principal_designation cannot name a folder.
+        """
+        raw = self.provisional_designation
+        if raw is None:
+            return None
+        prov = (
+            str(raw).replace(" ", "").replace("_", "").replace("-", "").replace("/", "")
+        )
+        if prov in ("", ".", "..") or prov == self.alias:
+            return None
+        if "/" in prov or "\\" in prov or os.sep in prov:
+            return None
+        return prov
+
+    def get_bsp_dir(self):
+        """Directory that holds the BSP to read. Creates nothing.
+
+        Prefer inputs/<alias>. If that BSP is absent, fall back to the
+        provisional-designation folder left from before the object was named.
+        """
+        inputs = pathlib.Path(self.__INPUTS_PATH)
+        alias_dir = inputs.joinpath(self.alias)
+        if alias_dir.joinpath("%s.bsp" % self.alias).is_file():
+            return alias_dir
+
+        prov = self._provisional_folder_name()
+        if prov is None:
+            return alias_dir
+
+        prov_dir = inputs.joinpath(prov)
+        if (
+            prov_dir.joinpath("%s.bsp" % prov).is_file()
+            and prov_dir.joinpath("bsp_jpl_info.json").is_file()
+        ):
+            log = self.get_log()
+            if log is not None:
+                log.info(
+                    "Asteroid [%s] BSP read from provisional folder [%s]"
+                    % (self.name, prov)
+                )
+            return prov_dir
+
+        return alias_dir
+
+    def copy_bsp_to_workdir(self):
+        """Copy the resolved BSP inputs into the asteroid work directory.
+
+        A provisional folder keeps `<prov>.bsp`. The work directory always
+        receives `<alias>.bsp`, which is the name the prediction steps read.
+        """
+        log = self.get_log()
+        origin = pathlib.Path(self.get_bsp_dir())
+        destiny = pathlib.Path(self.get_path())
+        source_bsp = "%s.bsp" % origin.name
+        dest_bsp = self.get_bsp_filename()
+        for file in origin.iterdir():
+            dest_name = file.name
+            if file.name == source_bsp and source_bsp != dest_bsp:
+                dest_name = dest_bsp
+            file_destiny = destiny.joinpath(dest_name)
+            if log is not None:
+                log.debug("Coping: %s -> %s" % (file, file_destiny))
+            shutil.copyfile(file, file_destiny)
+        if source_bsp != dest_bsp:
+            self.bsp_jpl["filename"] = dest_bsp
+            self.write_asteroid_json()
+
     def read_bsp_info_json(self):
-        filepath = self.get_bsp_path().parent.joinpath("bsp_jpl_info.json")
+        filepath = self.get_bsp_dir().joinpath("bsp_jpl_info.json")
         if not filepath.exists():
             # Se não existir um json para o arquivo BSP.
             raise Exception("BSP JPL Info file not found. [%s]" % filepath)
@@ -656,8 +727,9 @@ class Asteroid:
 
             # verifica se existe bsp jpl baixado previamente no diretório de inputs
 
-            # Path para o arquivo BSP
-            bsp_path = self.get_bsp_path()
+            # Path para o arquivo BSP. The provisional folder keeps its own file name.
+            bsp_dir = self.get_bsp_dir()
+            bsp_path = bsp_dir.joinpath("%s.bsp" % bsp_dir.name)
 
             # Verificar se o arquivo BSP existe
             if bsp_path.exists():
@@ -1259,7 +1331,8 @@ class Asteroid:
         log = self.get_log()
 
         if self.spkid is None or self.spkid == "":
-            bsp_path = self.get_bsp_path()
+            bsp_dir = self.get_bsp_dir()
+            bsp_path = bsp_dir.joinpath("%s.bsp" % bsp_dir.name)
 
             if self.bsp_jpl and bsp_path.exists():
                 log.debug("Search the SPKID from bsp file.")
