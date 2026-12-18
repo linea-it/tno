@@ -37,6 +37,11 @@ from dao import (
     PredictOccultationJobStatusDao,
     StarCatalogDao,
 )
+from dao.asteroid import (
+    classify_name_tokens,
+    format_token_report,
+    normalize_name_tokens,
+)
 
 try:
     from app import run_pipeline
@@ -410,9 +415,13 @@ def retrieve_asteroids(type, values):
     dao = AsteroidDao()
 
     asteroids = []
+    retrieve_asteroids.name_report = None
 
     if type == "name":
-        asteroids = dao.get_asteroids_by_names(names=values.split(","))
+        tokens = normalize_name_tokens(values)
+        asteroids = dao.get_asteroids_by_names(names=tokens)
+        unresolved, ambiguous = classify_name_tokens(tokens, asteroids)
+        retrieve_asteroids.name_report = (unresolved, ambiguous)
     elif type == "dynclass":
         asteroids = dao.get_asteroids_by_dynclass(dynclass=values)
     elif type == "base_dynclass":
@@ -704,6 +713,14 @@ def submit_tasks(jobid: int):
 
         log.debug("Asteroids Count: %s" % job["count_asteroids"])
 
+        name_report = getattr(retrieve_asteroids, "name_report", None)
+        if job["filter_type"] == "name" and name_report is not None:
+            unresolved, ambiguous = name_report
+            for line in format_token_report("Unresolved name tokens", unresolved):
+                log.info(line)
+            for line in format_token_report("Ambiguous name tokens", ambiguous):
+                log.info(line)
+
         log.info(
             "Retriving Asteroids Finished in %s"
             % humanize.naturaldelta(step_tdelta, minimum_unit="microseconds")
@@ -895,12 +912,7 @@ def submit_tasks(jobid: int):
 
                 # TODO: Por enquanto estamos Copiando o BSP JPL para pasta do Asteroid.
                 log.info(f"Copying bsp file to asteroid directory.")
-                ast_bsp_origin = pathlib.Path(a.get_bsp_path()).parent
-                ast_bsp_destiny = pathlib.Path(a.get_path())
-                for file in ast_bsp_origin.iterdir():
-                    file_destiny = ast_bsp_destiny.joinpath(file.name)
-                    log.debug(f"Coping: {file} -> {file_destiny}")
-                    shutil.copyfile(file, file_destiny)
+                a.copy_bsp_to_workdir()
 
                 # STAR CATALOG
                 a.set_star_catalog(**STAR_CATALOG)
