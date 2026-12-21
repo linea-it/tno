@@ -1,11 +1,13 @@
+import shlex
+
 from parsl import bash_app
 
 
 @bash_app
 def run_pipeline(args, stderr="std.err", stdout="std.out"):
-    return "/bin/bash --login {}/run.sh {} {} {} {} {} {} {}".format(
-        args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]
-    )
+    script = shlex.quote("%s/run.sh" % args[0])
+    quoted = " ".join(shlex.quote(str(a)) for a in args[1:])
+    return "/bin/bash --login %s %s" % (script, quoted)
 
 
 @bash_app

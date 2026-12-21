@@ -51,6 +51,7 @@ except Exception as error:
     raise Exception("Predict Occultation pipeline not installed!")
 
 import parsl
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 # Backpressure do ingest (issue #1213): ingere tasks status 6 apenas quando a
@@ -236,6 +237,8 @@ def ingest_predictions(jobid: int):
     # transação com commit/rollback automáticos.
     conn = engine.connect()
     try:
+        # temp_buffers so pode mudar antes do primeiro uso de tabela temporaria.
+        conn.execute(text("SET temp_buffers TO '256MB'"))
         tasks = dao_job_result.by_job_id(jobid, status=6, conn=conn)
 
         log.info(f"Tasks to register: {len(tasks)}")
